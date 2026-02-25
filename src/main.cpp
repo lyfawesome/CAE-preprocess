@@ -2,10 +2,13 @@
 #include <QApplication>
 #include <QStyleFactory>
 #include <QSurfaceFormat>
-#include <QVTKOpenGLNativeWidget.h>
 
 int main(int argc, char* argv[]) {
-    QSurfaceFormat::setDefaultFormat(QVTKOpenGLNativeWidget::defaultFormat());
+    QSurfaceFormat fmt;
+    fmt.setVersion(3, 3);
+    fmt.setProfile(QSurfaceFormat::CoreProfile);
+    fmt.setDepthBufferSize(24);
+    QSurfaceFormat::setDefaultFormat(fmt);
     QApplication app(argc, argv);
     
     // 设置应用程序信息
@@ -20,10 +23,14 @@ int main(int argc, char* argv[]) {
     MainWindow window;
     window.show();
     
-    // 如果命令行参数提供了文件路径，自动加载
+    // 命令行参数：若为 .obj 则作为后处理文件加载，否则作为前处理几何文件加载
     if (argc > 1) {
         QString filePath = QString::fromLocal8Bit(argv[1]);
-        window.loadAndDisplayGeometry(filePath);
+        if (filePath.endsWith(".obj", Qt::CaseInsensitive)) {
+            window.loadAndDisplayPostProcess(filePath);
+        } else {
+            window.loadAndDisplayGeometry(filePath);
+        }
     }
     
     return app.exec();

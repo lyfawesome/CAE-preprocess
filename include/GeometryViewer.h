@@ -3,6 +3,7 @@
 
 #include <QWidget>
 #include <QString>
+#include <QVector3D>
 #include <vector>
 #include <map>
 #include <array>
@@ -11,14 +12,7 @@ struct FaceData;
 struct BoundaryCondition;
 
 class QVBoxLayout;
-
-// VTK 前向声明（QVTKRenderWidget 在 VTK 中为 QVTKOpenGLNativeWidget 的 typedef）
-class QVTKOpenGLNativeWidget;
-class vtkRenderer;
-class vtkRenderWindow;
-class vtkActor;
-class vtkAxesActor;
-class vtkBillboardTextActor3D;
+#include "GeometryOpenGLWidget.h"
 
 class GeometryViewer : public QWidget {
     Q_OBJECT
@@ -51,26 +45,26 @@ public:
     void setViewIsometric();
     void resetCamera();
 
+    GeometryOpenGLWidget* openGLWidget() const { return m_glWidget; }
+    bool labelsVisible() const { return m_labelsVisible; }
+    int labelFontSize() const { return m_fontSize; }
+
 signals:
     void faceSelected(int faceIndex);
 
+protected:
+    void resizeEvent(QResizeEvent* event) override;
+
 private:
-    void buildFaceActor(const FaceData& face, vtkActor*& outActor);
-    void updateAllActorRepresentation();
-    void updateAllActorColors();
-    void updateLabelVisibility();
-    void updateAxesScale();
+    void buildMeshData(std::vector<float>& vertexData, std::vector<QVector3D>& faceCenters) const;
+    void faceColor(size_t faceIndex, float& r, float& g, float& b) const;
     double modelBoundsLength() const;
 
     QVBoxLayout* m_layout;
-    QVTKOpenGLNativeWidget* m_vtkWidget;
-    vtkRenderWindow* m_renderWindow;
-    vtkRenderer* m_renderer;
-    vtkAxesActor* m_axesActor;
+    GeometryOpenGLWidget* m_glWidget;
+    QWidget* m_labelOverlay;
 
     std::vector<FaceData> m_faces;
-    std::vector<vtkActor*> m_faceActors;
-    std::vector<vtkBillboardTextActor3D*> m_labelActors;
     std::map<int, BoundaryCondition> m_boundaryConditions;
     std::vector<std::array<double, 3>> m_randomColors;
 

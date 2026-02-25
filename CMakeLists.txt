@@ -17,42 +17,9 @@ set(CMAKE_AUTORCC ON)
 if(APPLE)
   set(WrapOpenGL_AGL "" CACHE STRING "" FORCE)
 endif()
-# 使用 Qt6（Homebrew VTK 的 GUISupportQt 依赖 Qt6，须与 VTK 一致）
-find_package(Qt6 REQUIRED COMPONENTS Core Widgets)
+find_package(Qt6 REQUIRED COMPONENTS Core Widgets OpenGL OpenGLWidgets)
 set(QT_VERSION_MAJOR 6)
-message(STATUS "使用 Qt6（与 VTK GUISupportQt 一致）")
-
-# ========== VTK (替代 OpenGL 用于 3D 显示) ==========
-# macOS: brew install vtk 后可用；若未找到可设置 VTK_DIR 或 CMAKE_PREFIX_PATH
-# Homebrew 安装的 VTK 可能是 vtk-9.4 等，且 GUISupportQt 依赖 Qt6（组件名必须全大写 GUISupportQt）
-if(NOT VTK_DIR)
-  foreach(_vtk_ver 9.4 9.2 9.0 8)
-    if(EXISTS "/opt/homebrew/lib/cmake/vtk-${_vtk_ver}/vtk-config.cmake")
-      set(VTK_DIR "/opt/homebrew/lib/cmake/vtk-${_vtk_ver}")
-      break()
-    elseif(EXISTS "/opt/homebrew/opt/vtk/lib/cmake/vtk-${_vtk_ver}/vtk-config.cmake")
-      set(VTK_DIR "/opt/homebrew/opt/vtk/lib/cmake/vtk-${_vtk_ver}")
-      break()
-    elseif(EXISTS "/usr/local/lib/cmake/vtk-${_vtk_ver}/vtk-config.cmake")
-      set(VTK_DIR "/usr/local/lib/cmake/vtk-${_vtk_ver}")
-      break()
-    endif()
-  endforeach()
-endif()
-set(CMAKE_POLICY_DEFAULT_CMP0071 NEW)
-find_package(VTK REQUIRED COMPONENTS
-  CommonCore
-  RenderingCore
-  RenderingOpenGL2
-  RenderingAnnotation
-  GUISupportQt
-  RenderingUI
-)
-if(VTK_VERSION VERSION_GREATER_EQUAL "9.0")
-  message(STATUS "使用 VTK ${VTK_VERSION} (QVTKRenderWidget)")
-else()
-  message(STATUS "使用 VTK ${VTK_VERSION}")
-endif()
+message(STATUS "使用 Qt6")
 
 # ========== 2. 配置 OpenCASCADE ==========
 set(OCC_DIR "/opt/homebrew/opt/opencascade")
@@ -74,21 +41,43 @@ set(SOURCES
     src/main.cpp
     src/MainWindow.cpp
     src/GeometryViewer.cpp
+    src/GeometryOpenGLWidget.cpp
     src/GeometryReader.cpp
     src/FaceListWidget.cpp
     src/BoundaryCondition.cpp
+    src/ObjReader.cpp
+    src/MeshReaderRegistry.cpp
+    src/PostProcessViewer.cpp
 )
 
 set(HEADERS
     include/MainWindow.h
     include/GeometryViewer.h
+    include/GeometryOpenGLWidget.h
     include/GeometryReader.h
     include/FaceListWidget.h
     include/BoundaryCondition.h
+    include/PostProcessMesh.h
+    include/IMeshReader.h
+    include/ObjReader.h
+    include/MeshReaderRegistry.h
+    include/PostProcessCamera.h
+    include/PostProcessViewer.h
 )
 
 # ========== 5. 创建可执行文件 ==========
 add_executable(${PROJECT_NAME} ${SOURCES} ${HEADERS})
+
+# 后处理 shader 复制到运行目录
+file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/bin/shaders)
+add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different
+    ${CMAKE_CURRENT_SOURCE_DIR}/resources/shaders/postprocess.vert
+    ${CMAKE_CURRENT_SOURCE_DIR}/resources/shaders/postprocess.frag
+    ${CMAKE_CURRENT_SOURCE_DIR}/resources/shaders/geometry.vert
+    ${CMAKE_CURRENT_SOURCE_DIR}/resources/shaders/geometry.frag
+    ${CMAKE_BINARY_DIR}/bin/shaders/
+)
 
 # ========== 6. 设置包含目录 ==========
 target_include_directories(${PROJECT_NAME} PRIVATE
@@ -96,13 +85,13 @@ target_include_directories(${PROJECT_NAME} PRIVATE
     ${OCC_INCLUDE_DIR}
 )
 
-# 链接 Qt6 与 VTK（3D 显示由 VTK 负责）
+# 链接 Qt6（3D 显示由 OpenGL 负责）
 target_link_libraries(${PROJECT_NAME} PRIVATE
     Qt6::Core
     Qt6::Widgets
-    ${VTK_LIBRARIES}
+    Qt6::OpenGL
+    Qt6::OpenGLWidgets
 )
-target_include_directories(${PROJECT_NAME} PRIVATE ${VTK_INCLUDE_DIRS})
 
 # ========== 7. 链接 OpenCASCADE ==========
 # 使用find_library自动查找库文件
@@ -159,4 +148,4 @@ endif()
 message(STATUS "配置摘要:")
 message(STATUS "  - Qt版本: ${QT_VERSION_MAJOR}")
 message(STATUS "  - OpenCASCADE 路径: ${OCC_DIR}")
-message(STATUS "  - VTK: ${VTK_VERSION}")
+message(STATUS "  - 3D 渲染: OpenGL")

@@ -20,11 +20,15 @@
 #include <QJsonArray>
 #include <QDateTime>
 #include <QTextStream>
+#include <QTabWidget>
 #include <fstream>
 #include "GeometryViewer.h"
 #include "GeometryReader.h"
 #include "FaceListWidget.h"
 #include "BoundaryCondition.h"
+#include "PostProcessViewer.h"
+#include "PostProcessMesh.h"
+#include "MeshReaderRegistry.h"
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -34,9 +38,11 @@ public:
     ~MainWindow();
     
     void loadAndDisplayGeometry(const QString& filePath);
+    void loadAndDisplayPostProcess(const QString& filePath);
 
 private slots:
     void openFile();
+    void openPostProcessFile();
     void toggleLabels();
     void updateFontSize(int size);
     void updateModelScale(int scale);
@@ -57,8 +63,11 @@ private:
     void exportText(const QString& filePath);
     
     // UI组件
+    QTabWidget* m_tabWidget;
     QSplitter* m_splitter;
     GeometryViewer* m_viewer;
+    PostProcessViewer* m_postProcessViewer;
+    QLabel* m_postFileInfoLabel;
     FaceListWidget* m_faceListWidget;
     QLabel* m_fileInfoLabel;
     QLabel* m_modelInfoLabel;
@@ -78,6 +87,8 @@ private:
     std::vector<FaceData> m_faces;
     std::map<int, BoundaryCondition> m_boundaryConditions;
     QString m_currentFile;
+    QString m_currentPostFile;
+    MeshReaderRegistry m_meshReaderRegistry;
     bool m_labelsVisible;
     int m_currentFontSize;
     double m_modelScale;

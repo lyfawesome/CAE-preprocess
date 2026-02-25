@@ -1,5 +1,6 @@
 #include "MainWindow.h"
 #include <QApplication>
+#include <QCoreApplication>
 #include <QFileInfo>
 #include <QDir>
 #include <QFile>
@@ -86,15 +87,16 @@ void MainWindow::setupUI() {
     QToolBar* toolbar = createToolbar();
     addToolBar(toolbar);
     
-    // 创建中央部件
+    // 中央：Tab（前处理 / 后处理）
     QWidget* centralWidget = new QWidget(this);
     setCentralWidget(centralWidget);
     QVBoxLayout* mainLayout = new QVBoxLayout(centralWidget);
-    
-    // 创建分割器
+    m_tabWidget = new QTabWidget(this);
+
+    // 创建分割器（前处理）
     m_splitter = new QSplitter(Qt::Horizontal, this);
     
-    // 左侧面板
+    // 前处理左侧面板
     QWidget* leftPanel = new QWidget();
     QVBoxLayout* leftLayout = new QVBoxLayout(leftPanel);
     
@@ -168,22 +170,51 @@ void MainWindow::setupUI() {
     m_statusBar = statusBar();
     m_statusBar->showMessage("就绪");
     
-    // 添加到分割器
     m_splitter->addWidget(leftPanel);
     m_splitter->addWidget(rightPanel);
     m_splitter->setSizes({300, 1100});
-    
-    mainLayout->addWidget(m_splitter);
+
+    // 前处理 Tab
+    m_tabWidget->addTab(m_splitter, "前处理");
+
+    // 后处理 Tab：左侧结果信息 + 右侧 OpenGL 视图
+    QWidget* postTab = new QWidget(this);
+    QSplitter* postSplitter = new QSplitter(Qt::Horizontal, postTab);
+    QWidget* postLeftPanel = new QWidget(this);
+    QVBoxLayout* postLeftLayout = new QVBoxLayout(postLeftPanel);
+    QGroupBox* postFileGroup = new QGroupBox("结果文件信息", this);
+    QVBoxLayout* postFileLayout = new QVBoxLayout();
+    m_postFileInfoLabel = new QLabel("请打开后处理文件 (OBJ 等)", this);
+    m_postFileInfoLabel->setWordWrap(true);
+    postFileLayout->addWidget(m_postFileInfoLabel);
+    postFileGroup->setLayout(postFileLayout);
+    postLeftLayout->addWidget(postFileGroup);
+    postLeftLayout->addStretch();
+    m_postProcessViewer = new PostProcessViewer(this);
+    postSplitter->addWidget(postLeftPanel);
+    postSplitter->addWidget(m_postProcessViewer);
+    postSplitter->setSizes({280, 1120});
+    QVBoxLayout* postTabLayout = new QVBoxLayout(postTab);
+    postTabLayout->setContentsMargins(0, 0, 0, 0);
+    postTabLayout->addWidget(postSplitter);
+    m_tabWidget->addTab(postTab, "后处理");
+
+    mainLayout->addWidget(m_tabWidget);
 }
 
 QToolBar* MainWindow::createToolbar() {
     QToolBar* toolbar = new QToolBar(this);
     toolbar->setMovable(false);
     
-    // 打开文件按钮
+    // 打开文件按钮（前处理）
     QPushButton* openBtn = new QPushButton("📂 打开文件", this);
     connect(openBtn, &QPushButton::clicked, this, &MainWindow::openFile);
     toolbar->addWidget(openBtn);
+
+    // 打开后处理文件按钮
+    QPushButton* openPostBtn = new QPushButton("📊 打开后处理文件", this);
+    connect(openPostBtn, &QPushButton::clicked, this, &MainWindow::openPostProcessFile);
+    toolbar->addWidget(openPostBtn);
     
     // 标签显示切换按钮
     m_toggleLabelsBtn = new QPushButton("🔤 隐藏标签", this);
@@ -253,6 +284,47 @@ void MainWindow::openFile() {
     if (!filePath.isEmpty()) {
         loadAndDisplayGeometry(filePath);
     }
+}
+
+void MainWindow::openPostProcessFile() {
+    QString filter = "OBJ (*.obj)";
+    QString filePath = QFileDialog::getOpenFileName(
+        this,
+        "选择后处理文件",
+        "",
+        filter
+    );
+    if (!filePath.isEmpty()) {
+        loadAndDisplayPostProcess(filePath);
+    }
+}
+
+void MainWindow::loadAndDisplayPostProcess(const QString& filePath) {
+    PostProcessMesh mesh;
+    if (!m_meshReaderRegistry.load(filePath, mesh)) {
+        QMessageBox::critical(this, "错误", "无法读取后处理文件: " + filePath);
+        return;
+    }
+    if (mesh.vertices.empty()) {
+        QMessageBox::warning(this, "警告", "文件中没有网格数据");
+        return;
+    }
+
+    // Switch to post-process tab first so PostProcessViewer's OpenGL context is created (initializeGL runs).
+    m_tabWidget->setCurrentIndex(1);
+    QCoreApplication::processEvents();
+
+    m_postProcessViewer->loadMesh(mesh);
+    m_currentPostFile = filePath;
+    QFileInfo info(filePath);
+    int triCount = static_cast<int>(mesh.vertices.size()) / 3;
+    m_postFileInfoLabel->setText(
+        QString("<b>文件:</b> %1<br><b>顶点:</b> %2<br><b>三角形:</b> %3")
+            .arg(info.fileName())
+            .arg(mesh.vertices.size())
+            .arg(triCount)
+    );
+    m_statusBar->showMessage(QString("已加载后处理: %1 顶点").arg(mesh.vertices.size()));
 }
 
 void MainWindow::loadAndDisplayGeometry(const QString& filePath) {
@@ -378,12 +450,22 @@ void MainWindow::updateModelScale(int scale) {
 }
 
 void MainWindow::changeDisplayMode(const QString& mode) {
-    if (mode == "线框") {
-        m_viewer->setDisplayMode(GeometryViewer::Wireframe);
-    } else if (mode == "点") {
-        m_viewer->setDisplayMode(GeometryViewer::Points);
+    if (m_tabWidget->currentIndex() == 1) {
+        if (mode == "线框") {
+            m_postProcessViewer->setDisplayMode(PostProcessViewer::Wireframe);
+        } else if (mode == "点") {
+            m_postProcessViewer->setDisplayMode(PostProcessViewer::Points);
+        } else {
+            m_postProcessViewer->setDisplayMode(PostProcessViewer::Solid);
+        }
     } else {
-        m_viewer->setDisplayMode(GeometryViewer::Solid);
+        if (mode == "线框") {
+            m_viewer->setDisplayMode(GeometryViewer::Wireframe);
+        } else if (mode == "点") {
+            m_viewer->setDisplayMode(GeometryViewer::Points);
+        } else {
+            m_viewer->setDisplayMode(GeometryViewer::Solid);
+        }
     }
 }
 
@@ -398,16 +480,30 @@ void MainWindow::changeColorTheme(const QString& theme) {
 }
 
 void MainWindow::setView(const QString& viewType) {
-    if (viewType == "X") {
-        m_viewer->setViewX();
-    } else if (viewType == "Y") {
-        m_viewer->setViewY();
-    } else if (viewType == "Z") {
-        m_viewer->setViewZ();
-    } else if (viewType == "等轴") {
-        m_viewer->setViewIsometric();
-    } else if (viewType == "重置") {
-        m_viewer->resetCamera();
+    if (m_tabWidget->currentIndex() == 1) {
+        if (viewType == "X") {
+            m_postProcessViewer->setViewX();
+        } else if (viewType == "Y") {
+            m_postProcessViewer->setViewY();
+        } else if (viewType == "Z") {
+            m_postProcessViewer->setViewZ();
+        } else if (viewType == "等轴") {
+            m_postProcessViewer->setViewIsometric();
+        } else if (viewType == "重置") {
+            m_postProcessViewer->resetCamera();
+        }
+    } else {
+        if (viewType == "X") {
+            m_viewer->setViewX();
+        } else if (viewType == "Y") {
+            m_viewer->setViewY();
+        } else if (viewType == "Z") {
+            m_viewer->setViewZ();
+        } else if (viewType == "等轴") {
+            m_viewer->setViewIsometric();
+        } else if (viewType == "重置") {
+            m_viewer->resetCamera();
+        }
     }
 }
 
